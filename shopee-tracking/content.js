@@ -30,6 +30,13 @@
     PAUSA_ENTRE_PAGINAS_MS: 800, // intervalo entre cliques, para não sobrecarregar a Shopee
     ESPERA_CARREGAR_MS: 15000, // tempo máximo esperando uma página carregar
     MAX_PAGINAS: 500, // limite de segurança
+
+    // Detalhes do pedido (página aberta pelo link do pedido), lidos na verificação completa
+    // só para os "Não encontrado" e guardados (a data de abertura não muda).
+    DETALHES_ATIVO: true,
+    DETALHES_SIMULTANEOS: 2, // páginas de pedido abertas ao mesmo tempo (ocultas)
+    DETALHES_TIMEOUT_MS: 25000, // tempo máximo para uma página de pedido carregar
+    DETALHES_GUARDAR_DIAS: 120,
   };
 
   const CLASSE_BALAO = 'kbm-tracking-balao';
@@ -378,6 +385,26 @@
     try { return new URL(href, location.origin).href; } catch (e) { return ''; }
   }
 
+  // ---------------------------------------------------------------------------
+  // Detalhes do pedido já lidos (chrome.storage.local): ID -> { dataProtocoloAbertura, lidoEm }
+  // ---------------------------------------------------------------------------
+  const detalhes = new Map();
+  try {
+    chrome.storage.local.get('detalhesPedidos', ({ detalhesPedidos }) => {
+      const limite = Date.now() - CONFIG.DETALHES_GUARDAR_DIAS * 86400000;
+      for (const [id, d] of Object.entries(detalhesPedidos || {})) {
+        if (d && d.lidoEm > limite && !detalhes.has(id)) detalhes.set(id, d);
+      }
+    });
+  } catch (e) { /* sem cache */ }
+  let timerSalvarDetalhes = null;
+  function salvarDetalhes() {
+    clearTimeout(timerSalvarDetalhes);
+    timerSalvarDetalhes = setTimeout(() => {
+      try { chrome.storage.local.set({ detalhesPedidos: Object.fromEntries(detalhes) }); } catch (e) { /* ignora */ }
+    }, 500);
+  }
+
   function blocosDaTela() {
     const itens = [];
     for (const bloco of document.querySelectorAll(CONFIG.SELETOR_BLOCO)) {
@@ -390,6 +417,7 @@
           prazo: prazoVencimento(bloco),
           contestacao: contestacao(bloco),
           link: linkPedido(bloco),
+          dataProtocoloAbertura: (detalhes.get(id) || {}).dataProtocoloAbertura || '',
         });
       }
     }
@@ -408,12 +436,12 @@
     for (const b of blocosDaTela()) {
       const r = resultados.get(b.id);
       if (!r || r.erro) continue;
-      const impressao = `${r.encontrado}|${b.statusSolicitacao}|${b.prazo}|${b.contestacao}|${b.link}`;
+      const impressao = `${r.encontrado}|${b.statusSolicitacao}|${b.prazo}|${b.contestacao}|${b.link}|${b.dataProtocoloAbertura}`;
       if (!forcar && infoRegistrada.get(b.id) === impressao) continue;
       infoRegistrada.set(b.id, impressao);
       itens.push({
         id: b.id, encontrado: !!r.encontrado, statusSolicitacao: b.statusSolicitacao, prazo: b.prazo,
-        contestacao: b.contestacao, link: b.link, forcar,
+        contestacao: b.contestacao, link: b.link, dataProtocoloAbertura: b.dataProtocoloAbertura, forcar,
       });
     }
     if (!itens.length) return Promise.resolve();
@@ -588,6 +616,70 @@
     return blocosDaTela();
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Leitura da página de detalhes do pedido (aberta numa página oculta)
+  // ---------------------------------------------------------------------------
+  /** Data em que o comprador abriu a solicitação: "01-12-2026 00:08" -> "01/12/2026". */
+  function extrairDataAbertura(doc) {
+    const itens = [...doc.querySelectorAll('.progress-bar .progress-item')];
+    if (!itens.length) return null;
+    const alvo = itens.find((i) => semAcento((i.querySelector('h4') || {}).textContent).includes('comprador solicitou')) || itens[0];
+    const m = /(\d{2})[-/.](\d{2})[-/.](\d{4})/.exec((alvo.querySelector('p') || {}).textContent || '');
+    return m ? `${m[1]}/${m[2]}/${m[3]}` : null;
+  }
+
+  /** Abre o link do pedido numa página oculta (mesmo site, mesma sessão) e lê os detalhes. */
+  async function lerDetalhePedido(link) {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.tabIndex = -1;
+    iframe.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:900px;opacity:0;pointer-events:none;border:0;';
+    iframe.src = link;
+    document.body.appendChild(iframe);
+    try {
+      const inicio = Date.now();
+      while (Date.now() - inicio < CONFIG.DETALHES_TIMEOUT_MS) {
+        await dormir(400);
+        let doc;
+        try { doc = iframe.contentDocument; } catch (e) {
+          throw new Error('A Shopee não permitiu abrir a página do pedido em segundo plano.');
+        }
+        if (!doc || doc.URL === 'about:blank') continue;
+        const data = extrairDataAbertura(doc);
+        if (data) return { dataProtocoloAbertura: data };
+      }
+      return null; // não carregou a tempo: tenta de novo na próxima verificação
+    } finally {
+      iframe.src = 'about:blank';
+      iframe.remove();
+    }
+  }
+
+  /** Lê os detalhes dos pedidos (em paralelo, limitado). progresso(feitos, total, falhas). */
+  async function lerDetalhes(blocos, progresso, deveParar) {
+    const fila = blocos.slice();
+    let feitos = 0;
+    let falhas = 0;
+    let erroFatal = null;
+    const trabalhador = async () => {
+      while (fila.length && !erroFatal && !deveParar()) {
+        const b = fila.shift();
+        try {
+          const d = await lerDetalhePedido(b.link);
+          if (d) { detalhes.set(b.id, { ...d, lidoEm: Date.now() }); salvarDetalhes(); } else falhas++;
+        } catch (e) {
+          erroFatal = e;
+        }
+        feitos++;
+        progresso(feitos, blocos.length, falhas);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, CONFIG.DETALHES_SIMULTANEOS) }, trabalhador));
+    if (erroFatal) throw erroFatal;
+    return { feitos, falhas };
+  }
+
   const varredura = (() => {
     let rodando = false;
     let parar = false;
@@ -671,6 +763,7 @@
       const naoEncontrados = new Set();
       let paginas = 0;
       let interrompida = false;
+      let falhasDetalhe = 0;
 
       const contar = (blocos) => {
         for (const b of blocos) {
@@ -694,6 +787,15 @@
             throw new Error('Não foi possível ler o arquivo de tracking (veja o balão vermelho).');
           }
           contar(blocos);
+          if (CONFIG.DETALHES_ATIVO) {
+            const semDetalhe = blocos.filter((b) => (resultados.get(b.id) || {}).encontrado === false && b.link && !detalhes.has(b.id));
+            if (semDetalhe.length) {
+              const r = await lerDetalhes(semDetalhe, (feitos, total) => status(
+                `Verificando página <b>${atual}</b> de ${totalVisto} · lendo detalhes dos pedidos ` +
+                `<b>${feitos}</b> de ${total} · ${vistos.size} pedidos lidos, <b>${naoEncontrados.size}</b> não encontrados`), () => parar);
+              falhasDetalhe += r.falhas;
+            }
+          }
           await registrarInfos(true);
           paginas++;
 
@@ -722,8 +824,10 @@
           ultimaVarredura: { em: Date.now(), pedidos: vistos.size, naoEncontrados: naoEncontrados.size, paginas, interrompida },
         }).catch(() => {});
         const falhaEnvio = envio && envio.erro ? ` <span class="erro">Envio à base falhou: ${escHtml(envio.erro)} (fica na fila).</span>` : '';
+        const avisoDetalhe = falhasDetalhe
+          ? ` <span class="erro">${falhasDetalhe} página(s) de pedido não carregaram a tempo (serão lidas na próxima verificação).</span>` : '';
         status(`${interrompida ? 'Verificação interrompida' : '✔ Verificação concluída'}: <b>${vistos.size}</b> pedidos em ${paginas} páginas, ` +
-          `<b>${naoEncontrados.size}</b> não encontrados${envio && !envio.erro ? ' — informados à base' : ''}.${falhaEnvio}`);
+          `<b>${naoEncontrados.size}</b> não encontrados${envio && !envio.erro ? ' — informados à base' : ''}.${falhaEnvio}${avisoDetalhe}`);
       } catch (e) {
         status(`⚠ ${escHtml(e.message || e)} Lidos até aqui: ${vistos.size} pedidos em ${paginas} páginas (os não encontrados já estão na fila).`, { erro: true });
       } finally {

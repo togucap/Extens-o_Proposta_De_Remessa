@@ -324,8 +324,9 @@ function registrarParaRetorno(itens) {
       const prazo = String(it.prazo || '').trim();
       const contestacao = String(it.contestacao || '').trim();
       const link = String(it.link || '').trim();
+      const dataProtocoloAbertura = String(it.dataProtocoloAbertura || '').trim();
       const { unidade, venceAprox } = lerPrazo(prazo, agora);
-      const impressao = [situacao, statusSolicitacao, unidade, contestacao, link].join('|');
+      const impressao = [situacao, statusSolicitacao, unidade, contestacao, link, dataProtocoloAbertura].join('|');
       const precisa = !enviado || enviado.impressao !== impressao ||
         // Verificação completa (botão "Verificar todas as páginas"): envia todos os não encontrados.
         (situacao === SITUACAO_NAO && it.forcar) ||
@@ -337,7 +338,7 @@ function registrarParaRetorno(itens) {
       }
       if (!pendente || pendente.impressao !== impressao || pendente.prazo !== prazo || it.forcar) {
         estado.pendentes[chave] = {
-          situacao, statusSolicitacao, prazo, contestacao, link,
+          situacao, statusSolicitacao, prazo, contestacao, link, dataProtocoloAbertura,
           // Mantém a estimativa anterior se só o número mudou (evita oscilar a cada leitura).
           venceAprox: pendente && pendente.impressao === impressao && pendente.venceAprox ? pendente.venceAprox : venceAprox,
           impressao, vistoEm: agora,
@@ -414,6 +415,7 @@ function enviarPendentes() {
             venceAprox: p.venceAprox || '',
             contestacao: p.contestacao || '',
             link: p.link || '',
+            DataProtocoloAbertura: p.dataProtocoloAbertura || '',
           };
         }));
         const agora = Date.now();

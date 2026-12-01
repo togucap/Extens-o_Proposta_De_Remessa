@@ -94,6 +94,21 @@ estiver aberta** (ex.: Todos):
   (34 páginas levam cerca de 2 a 3 minutos, conforme a velocidade da Shopee).
 - Não mexa na tela da Shopee enquanto a verificação roda (ela clica na paginação).
 
+### Leitura da página de cada pedido
+
+Durante a **verificação completa**, para cada pedido **"Não encontrado"** a extensão abre o `link`
+do pedido numa página oculta (mesma sessão da Shopee), lê a `DataProtocoloAbertura` e fecha.
+
+- Cada pedido é lido **uma vez**: a data fica guardada no Chrome (a data de abertura não muda).
+  Nas próximas verificações só os pedidos novos são abertos.
+- 2 páginas de pedido ao mesmo tempo (`DETALHES_SIMULTANEOS`); a barra mostra
+  "lendo detalhes dos pedidos X de Y".
+- A primeira verificação completa demora mais (cerca de 2 a 5 s por pedido "Não encontrado",
+  dividido por 2). As seguintes são rápidas.
+- Se uma página de pedido não carregar em 25 s (`DETALHES_TIMEOUT_MS`), o pedido é enviado sem
+  a data e lido de novo na próxima verificação.
+- Para desligar essa etapa: `DETALHES_ATIVO: false` no `content.js`.
+
 ## Retorno para a base (pedidos "Não encontrado")
 
 Os pedidos que aparecem como **Não encontrado** são informados à base automaticamente:
@@ -120,7 +135,8 @@ Cada pedido enviado:
   "prazo": "Vence em 6 horas",
   "venceAprox": "2026-11-25T21:30:00-03:00",
   "contestacao": "Prazo final",
-  "link": "https://seller.shopee.com.br/portal/sale/return/248397368137061"
+  "link": "https://seller.shopee.com.br/portal/sale/return/248397368137061",
+  "DataProtocoloAbertura": "01/12/2026"
 }
 ```
 
@@ -131,6 +147,7 @@ Cada pedido enviado:
 | `venceAprox` | Data/hora aproximada do vencimento, calculada no momento da leitura (`prazo` é relativo e fica desatualizado). Vazio quando não há prazo |
 | `contestacao` | Coluna **Ações**: **"Prazo final"** quando há "Enviar evidência"; **"Prazo inicial"** quando há "Não foi possível coletar / Tive um problema com o produto coletado"; vazio nos demais casos |
 | `link` | Link do pedido na Shopee (o mesmo do bloco do pedido / número do pedido): página da solicitação |
+| `DataProtocoloAbertura` | **Página do pedido** (o `link`): data da etapa "Comprador solicitou Devolução/ Reembolso" da barra de progresso, no formato `dd/mm/aaaa` (sem horário). Vazio até a página ser lida |
 
 Um pedido só é reenviado quando muda a situação, o Status da solicitação, a contestação, o link, quando o prazo
 aparece/some ou muda de unidade (dias → horas). "Vence em 6 horas" → "5 horas" **não** gera reenvio.
@@ -178,6 +195,10 @@ paginação, e a varredura:
 | `PAUSA_ENTRE_PAGINAS_MS` | `800` | Pausa entre uma página e outra |
 | `ESPERA_CARREGAR_MS` | `15000` | Tempo máximo esperando uma página carregar |
 | `MAX_PAGINAS` | `500` | Limite de segurança de páginas |
+| `DETALHES_ATIVO` | `true` | Lê a página de cada pedido "Não encontrado" (DataProtocoloAbertura) |
+| `DETALHES_SIMULTANEOS` | `2` | Páginas de pedido abertas ao mesmo tempo |
+| `DETALHES_TIMEOUT_MS` | `25000` | Tempo máximo para uma página de pedido carregar |
+| `DETALHES_GUARDAR_DIAS` | `120` | Por quanto tempo a data lida fica guardada |
 
 ## Problemas
 
