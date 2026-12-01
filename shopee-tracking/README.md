@@ -82,9 +82,10 @@ estiver aberta** (ex.: Todos):
 
 1. A extensão vai para a **página 1** e percorre **todas as páginas** da paginação
    (1, 2, 3 … 34), clicando em "próxima página". **Não troca de aba.**
-2. Cada pedido é consultado no `Payload_Tracking`; os **Não encontrado** entram na fila.
+2. Cada pedido é consultado no `Payload_Tracking` e **todos** entram na fila
+   ("Encontrado" e "Não encontrado").
 3. No fim, volta para a página 1 e **envia a fila para a base na hora**.
-   A verificação completa envia **todos** os "Não encontrado" que encontrar, mesmo os já enviados
+   A verificação completa envia **todos** os pedidos que encontrar, mesmo os já enviados
    antes — use-a para refazer a base (ex.: depois de apagar o `Retorno_Extensao_Shopee`).
 
 - A barra mostra o progresso (página X de Y, pedidos lidos, não encontrados) e o resultado da
@@ -96,7 +97,7 @@ estiver aberta** (ex.: Todos):
 
 ### Leitura dos detalhes de cada pedido
 
-Durante a **verificação completa**, para cada pedido **"Não encontrado"** a extensão busca a
+Durante a **verificação completa**, para **cada pedido** a extensão busca a
 `DataProtocoloAbertura`:
 
 1. **Consulta direta (padrão, rápida):** faz a mesma consulta que a página do pedido faz —
@@ -116,20 +117,21 @@ Durante a **verificação completa**, para cada pedido **"Não encontrado"** a e
 - Para desligar essa etapa: `DETALHES_ATIVO: false`; para usar só a página oculta:
   `DETALHES_VIA_API: false` (no `content.js`).
 
-## Retorno para a base (pedidos "Não encontrado")
+## Retorno para a base (todos os pedidos)
 
-Os pedidos que aparecem como **Não encontrado** são informados à base automaticamente:
+**Todos os pedidos** da tela são informados à base automaticamente — os que estão no
+`Payload_Tracking` (`"situacao": "Encontrado"`, com o `statusTracking`) e os que não estão
+(`"situacao": "Não encontrado"`):
 
-1. Ao consultar a tela, a extensão coloca na **fila** os pedidos "Não encontrado" ainda não informados.
+1. Ao consultar a tela, a extensão coloca na **fila** os pedidos ainda não informados (ou que mudaram).
 2. **A cada 10 minutos** (`RETORNO_INTERVALO_MINUTOS`) a fila é enviada ao App da Web
    [`apps-script/retorno-extensao`](../apps-script/retorno-extensao/), que grava o JSON
    **`Retorno_Extensao_Shopee`** na pasta do Drive. O botão **↻ Atualizar dados** também envia a fila na hora.
 3. **Cada pedido é enviado uma vez.** Ele só é reenviado se a situação mudar ou depois de
    7 dias (`RETORNO_REENVIO_DIAS`), evitando atualizações repetidas quando vários usuários veem
    os mesmos pedidos.
-4. Se um pedido informado como "Não encontrado" depois **aparecer na base**, a extensão envia
-   `"situacao": "Encontrado"` e o App da Web **remove** o pedido do arquivo (o arquivo guarda só
-   os "Não encontrado").
+4. Se um pedido informado como "Não encontrado" depois **aparecer na base**, ele é reenviado com
+   `"situacao": "Encontrado"` e o `statusTracking` (o registro é atualizado no arquivo).
 5. Se o envio falhar, os pedidos **continuam na fila** e são tentados no próximo ciclo.
 
 Cada pedido enviado:
@@ -137,7 +139,8 @@ Cada pedido enviado:
 ```json
 {
   "pedido": "2610300TGNX7GR",
-  "situacao": "Não encontrado",
+  "situacao": "Encontrado",
+  "statusTracking": "Em trânsito",
   "statusSolicitacao": "Em análise pela Shopee",
   "prazo": "Vence em 6 horas",
   "venceAprox": "2026-11-25T21:30:00-03:00",
@@ -149,6 +152,8 @@ Cada pedido enviado:
 
 | Campo | Origem na tela da Shopee |
 |---|---|
+| `situacao` | **"Encontrado"** se o pedido está no `Payload_Tracking`; **"Não encontrado"** se não está |
+| `statusTracking` | Status de tracking do `Payload_Tracking` (pedidos "Encontrado"); vazio nos "Não encontrado" |
 | `statusSolicitacao` | Coluna **Status da solicitação** (só a 1ª linha, sem o texto de ajuda). Sempre enviado |
 | `prazo` | Coluna **Ações**, apenas o texto **"Vence em …"** (ex.: "Vence em 6 horas", "Vence em 1 dias"). Vazio quando não há |
 | `venceAprox` | Data/hora aproximada do vencimento, calculada no momento da leitura (`prazo` é relativo e fica desatualizado). Vazio quando não há prazo |
@@ -156,7 +161,7 @@ Cada pedido enviado:
 | `link` | Link do pedido na Shopee (o mesmo do bloco do pedido / número do pedido): página da solicitação |
 | `DataProtocoloAbertura` | **Detalhes do pedido** (o `link`): data da etapa "Comprador solicitou Devolução/ Reembolso", no formato `dd/mm/aaaa` (sem horário). Vazio até ser lida |
 
-Um pedido só é reenviado quando muda a situação, o Status da solicitação, a contestação, o link, quando o prazo
+Um pedido só é reenviado quando muda a situação, o status de tracking, o Status da solicitação, a contestação, o link, quando o prazo
 aparece/some ou muda de unidade (dias → horas). "Vence em 6 horas" → "5 horas" **não** gera reenvio.
 No pop-up de um pedido "Não encontrado" aparece **"📤 Na fila para informar à base"** ou
 **"📤 Informado à base em dd/mm, hh:mm"** (e o erro do último envio, se houver).
@@ -189,7 +194,7 @@ No início do `background.js`:
 | `ARQUIVO_ID` | `1OBbG1ufaCTdb5lSvcuViTQ1UJUvMdobX` | ID do arquivo (do link `.../file/d/<ID>/...`). Usado primeiro; se falhar, a extensão procura pelo nome na pasta |
 | `CACHE_MINUTOS` | `5` | Tempo que o arquivo baixado é reaproveitado |
 | `CONTAS_GOOGLE` | `[0, 1, 2, 3]` | Contas logadas no Chrome que são tentadas |
-| `RETORNO_URL` | URL `/exec` do App da Web | Para onde os "Não encontrado" são enviados |
+| `RETORNO_URL` | URL `/exec` do App da Web | Para onde os pedidos são enviados |
 | `RETORNO_INTERVALO_MINUTOS` | `10` | Intervalo de envio da fila |
 | `RETORNO_REENVIO_DIAS` | `7` | Prazo para reenviar um pedido já informado |
 | `RETORNO_LOTE` | `400` | Pedidos por requisição |
@@ -202,7 +207,7 @@ paginação, e a varredura:
 | `PAUSA_ENTRE_PAGINAS_MS` | `800` | Pausa entre uma página e outra |
 | `ESPERA_CARREGAR_MS` | `15000` | Tempo máximo esperando uma página carregar |
 | `MAX_PAGINAS` | `500` | Limite de segurança de páginas |
-| `DETALHES_ATIVO` | `true` | Lê os detalhes de cada pedido "Não encontrado" (DataProtocoloAbertura) |
+| `DETALHES_ATIVO` | `true` | Lê os detalhes de cada pedido (DataProtocoloAbertura) |
 | `DETALHES_VIA_API` | `true` | Usa a consulta direta da Shopee (rápida); `false` = só página oculta |
 | `API_SIMULTANEAS` | `3` | Consultas diretas ao mesmo tempo |
 | `API_PAUSA_MS` | `150` | Pausa entre consultas |

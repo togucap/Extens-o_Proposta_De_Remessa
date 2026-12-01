@@ -32,11 +32,11 @@ Extensão (Shopee) ──POST JSON──► App da Web (executa como o dono) ─
 }
 ```
 
-A extensão `shopee-tracking` envia, para cada pedido "Não encontrado" (ou `"Encontrado"` quando um
-pedido informado passa a existir na base):
+A extensão `shopee-tracking` envia **todos os pedidos** da tela (`"situacao": "Encontrado"`, com o
+`statusTracking` da base, ou `"Não encontrado"`):
 
 ```json
-{ "pedido": "...", "situacao": "Não encontrado", "statusSolicitacao": "Em análise pela Shopee",
+{ "pedido": "...", "situacao": "Encontrado", "statusTracking": "Em trânsito", "statusSolicitacao": "Em análise pela Shopee",
   "prazo": "Vence em 6 horas", "venceAprox": "2026-11-25T21:30:00-03:00",
   "contestacao": "Prazo final", "link": "https://seller.shopee.com.br/portal/sale/return/248397368137061",
   "DataProtocoloAbertura": "01/12/2026" }
@@ -44,9 +44,7 @@ pedido informado passa a existir na base):
 
 Campos vazios (`""`) também são gravados, para limpar um valor antigo (ex.: o prazo sumiu).
 
-Pedidos enviados com `"situacao": "Encontrado"` (passaram a existir na base) são **removidos** do
-arquivo, que guarda só os "Não encontrado". Registros "Encontrado" que já estejam no arquivo também
-são removidos no próximo envio. A resposta informa a quantidade em `"removidos"`.
+O arquivo guarda **todos** os pedidos enviados (um registro por pedido, atualizado a cada envio).
 
 Campos novos podem ser incluídos depois em cada pedido
 (ex.: `"motivo": "Mudei de ideia"`) **sem mudar o script**: ele aceita até 30 campos simples

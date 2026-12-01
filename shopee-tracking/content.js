@@ -441,11 +441,12 @@
     for (const b of blocosDaTela()) {
       const r = resultados.get(b.id);
       if (!r || r.erro) continue;
-      const impressao = `${r.encontrado}|${b.statusSolicitacao}|${b.prazo}|${b.contestacao}|${b.link}|${b.dataProtocoloAbertura}`;
+      const statusTracking = r.encontrado ? (r.status || '') : '';
+      const impressao = `${r.encontrado}|${statusTracking}|${b.statusSolicitacao}|${b.prazo}|${b.contestacao}|${b.link}|${b.dataProtocoloAbertura}`;
       if (!forcar && infoRegistrada.get(b.id) === impressao) continue;
       infoRegistrada.set(b.id, impressao);
       itens.push({
-        id: b.id, encontrado: !!r.encontrado, statusSolicitacao: b.statusSolicitacao, prazo: b.prazo,
+        id: b.id, encontrado: !!r.encontrado, statusTracking, statusSolicitacao: b.statusSolicitacao, prazo: b.prazo,
         contestacao: b.contestacao, link: b.link, dataProtocoloAbertura: b.dataProtocoloAbertura, forcar,
       });
     }
@@ -876,7 +877,7 @@
           }
           contar(blocos);
           if (CONFIG.DETALHES_ATIVO) {
-            const semDetalhe = blocos.filter((b) => (resultados.get(b.id) || {}).encontrado === false && b.link && !detalhes.has(b.id));
+            const semDetalhe = blocos.filter((b) => b.link && !detalhes.has(b.id));
             if (semDetalhe.length) {
               const r = await lerDetalhes(semDetalhe, (feitos, total) => status(
                 `Verificando página <b>${atual}</b> de ${totalVisto} · lendo detalhes dos pedidos ` +
@@ -915,7 +916,7 @@
         const avisoDetalhe = falhasDetalhe
           ? ` <span class="erro">${falhasDetalhe} página(s) de pedido não carregaram a tempo (serão lidas na próxima verificação).</span>` : '';
         status(`${interrompida ? 'Verificação interrompida' : '✔ Verificação concluída'}: <b>${vistos.size}</b> pedidos em ${paginas} páginas, ` +
-          `<b>${naoEncontrados.size}</b> não encontrados${envio && !envio.erro ? ' — informados à base' : ''}.${falhaEnvio}${avisoDetalhe}`);
+          `<b>${naoEncontrados.size}</b> não encontrados${envio && !envio.erro ? ' — todos informados à base' : ''}.${falhaEnvio}${avisoDetalhe}`);
       } catch (e) {
         status(`⚠ ${escHtml(e.message || e)} Lidos até aqui: ${vistos.size} pedidos em ${paginas} páginas (os não encontrados já estão na fila).`, { erro: true });
       } finally {

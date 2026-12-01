@@ -11,7 +11,7 @@
  *     "pedidos": { "<ID do pedido>": { "status", "dataOcorrencia", "cidade",
  *                  "dataPrevista", "autorizacao", "assistencia": "Sim" | "Não" } } }
  *
- * Retorno para a base: os pedidos que aparecem como "Não encontrado" (com o Status da
+ * Retorno para a base: todos os pedidos da tela ("Encontrado"/"Não encontrado", com o Status da
  * solicitação e o prazo "Vence em …" lidos da tela) entram numa
  * fila e são enviados periodicamente (RETORNO_INTERVALO_MINUTOS) ao App da Web
  * intermediário (apps-script/retorno-extensao), que grava o JSON Retorno_Extensao_Shopee
@@ -292,8 +292,8 @@ function lerPrazo(prazo, agora) {
 }
 
 /**
- * Coloca na fila os "Não encontrado" (com Status da solicitação e prazo "Vence em …") e
- * corrige os que passaram a existir na base.
+ * Coloca na fila todos os pedidos da tela ("Encontrado" com o status de tracking da base, ou
+ * "Não encontrado"), com Status da solicitação, prazo "Vence em …", contestação, link e data.
  * itens: [{ id, encontrado, statusSolicitacao, prazo }]
  *
  * Um pedido só volta para a fila se mudar a situação, o Status da solicitação, a contestação
@@ -312,13 +312,8 @@ function registrarParaRetorno(itens) {
       const enviado = estado.enviados[chave];
       const pendente = estado.pendentes[chave];
 
-      let situacao;
-      if (!it.encontrado) situacao = SITUACAO_NAO;
-      else if ((enviado && enviado.situacao === SITUACAO_NAO) || (pendente && pendente.situacao === SITUACAO_SIM)) situacao = SITUACAO_SIM;
-      else {
-        if (pendente) { delete estado.pendentes[chave]; mudou = true; } // entrou na base antes de ser enviado
-        continue;
-      }
+      const situacao = it.encontrado ? SITUACAO_SIM : SITUACAO_NAO;
+      const statusTracking = it.encontrado ? String(it.statusTracking || '').trim() : '';
 
       const statusSolicitacao = String(it.statusSolicitacao || '').trim();
       const prazo = String(it.prazo || '').trim();
@@ -326,11 +321,11 @@ function registrarParaRetorno(itens) {
       const link = String(it.link || '').trim();
       const dataProtocoloAbertura = String(it.dataProtocoloAbertura || '').trim();
       const { unidade, venceAprox } = lerPrazo(prazo, agora);
-      const impressao = [situacao, statusSolicitacao, unidade, contestacao, link, dataProtocoloAbertura].join('|');
+      const impressao = [situacao, statusTracking, statusSolicitacao, unidade, contestacao, link, dataProtocoloAbertura].join('|');
       const precisa = !enviado || enviado.impressao !== impressao ||
-        // Verificação completa (botão "Verificar todas as páginas"): envia todos os não encontrados.
-        (situacao === SITUACAO_NAO && it.forcar) ||
-        (situacao === SITUACAO_NAO && agora - enviado.em > CONFIG.RETORNO_REENVIO_DIAS * DIA);
+        // Verificação completa (botão "Verificar todas as páginas"): envia todos os pedidos.
+        it.forcar ||
+        agora - enviado.em > CONFIG.RETORNO_REENVIO_DIAS * DIA;
 
       if (!precisa) {
         if (pendente) { delete estado.pendentes[chave]; mudou = true; }
@@ -338,7 +333,7 @@ function registrarParaRetorno(itens) {
       }
       if (!pendente || pendente.impressao !== impressao || pendente.prazo !== prazo || it.forcar) {
         estado.pendentes[chave] = {
-          situacao, statusSolicitacao, prazo, contestacao, link, dataProtocoloAbertura,
+          situacao, statusTracking, statusSolicitacao, prazo, contestacao, link, dataProtocoloAbertura,
           // Mantém a estimativa anterior se só o número mudou (evita oscilar a cada leitura).
           venceAprox: pendente && pendente.impressao === impressao && pendente.venceAprox ? pendente.venceAprox : venceAprox,
           impressao, vistoEm: agora,
@@ -410,6 +405,7 @@ function enviarPendentes() {
           return {
             pedido: id,
             situacao: p.situacao,
+            statusTracking: p.statusTracking || '',
             statusSolicitacao: p.statusSolicitacao || '',
             prazo: p.prazo || '',
             venceAprox: p.venceAprox || '',
