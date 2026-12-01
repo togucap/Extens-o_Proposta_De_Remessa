@@ -87,8 +87,9 @@ Em caso de erro: `{ "ok": false, "erro": "mensagem" }`.
    'appsscript.json' no editor"**. Volte ao **Editor**, abra `appsscript.json` e substitua o conteúdo
    pelo arquivo [`appsscript.json`](appsscript.json) desta pasta.
 3. **Código:** abra `Código.gs`, apague o conteúdo e cole o arquivo [`Code.gs`](Code.gs).
-4. Em `CONFIG.PASTA_ID`, troque `COLE_AQUI_O_ID_DA_PASTA` pelo **ID da pasta do Drive**
-   (o final do link `https://drive.google.com/drive/folders/<ID>`). Salve (Ctrl+S).
+4. Confira `CONFIG.PASTA_ID`: já vem com a pasta `1Zk2F78ImtNqEDF_pULHe-74qwxaMH2xe` (onde fica o
+   `Retorno_Extensao_Shopee`). Se usar outra pasta, troque pelo ID dela (o final do link
+   `https://drive.google.com/drive/folders/<ID>`). Salve (Ctrl+S).
 5. **Autorizar e testar:** no topo, selecione a função **`testarGravacao`** → **Executar**.
    O Google pede autorização (acesso ao Drive e ao seu e-mail) → **Permitir**.
    Confira na pasta do Drive que o arquivo **`Retorno_Extensao_Shopee`** foi criado com o pedido `TESTE123456`.

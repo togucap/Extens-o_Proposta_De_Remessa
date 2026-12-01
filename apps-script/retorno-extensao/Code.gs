@@ -36,7 +36,7 @@
 var CONFIG = {
   // ID da pasta do Drive onde o arquivo será gravado (parte final do link da pasta:
   // https://drive.google.com/drive/folders/<ID>).
-  PASTA_ID: 'COLE_AQUI_O_ID_DA_PASTA',
+  PASTA_ID: '1Zk2F78ImtNqEDF_pULHe-74qwxaMH2xe',
 
   // Nome do arquivo gerado na pasta.
   NOME_ARQUIVO: 'Retorno_Extensao_Shopee',
