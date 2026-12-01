@@ -34,7 +34,12 @@
     // Detalhes do pedido (página aberta pelo link do pedido), lidos na verificação completa
     // só para os "Não encontrado" e guardados (a data de abertura não muda).
     DETALHES_ATIVO: true,
-    DETALHES_SIMULTANEOS: 2, // páginas de pedido abertas ao mesmo tempo (ocultas)
+    // Consulta direta à Shopee (rápida). Se falhar, usa a página do pedido oculta (lenta).
+    DETALHES_VIA_API: true,
+    API_PROGRESSO: '/api/v4/seller_center/return/get_progress_bar',
+    API_SIMULTANEAS: 3, // consultas ao mesmo tempo
+    API_PAUSA_MS: 150, // pausa entre consultas de cada "fila"
+    DETALHES_SIMULTANEOS: 2, // páginas de pedido abertas ao mesmo tempo (reserva)
     DETALHES_TIMEOUT_MS: 25000, // tempo máximo para uma página de pedido carregar
     DETALHES_GUARDAR_DIAS: 120,
   };
@@ -629,8 +634,89 @@
     return m ? `${m[1]}/${m[2]}/${m[3]}` : null;
   }
 
-  /** Abre o link do pedido numa página oculta (mesmo site, mesma sessão) e lê os detalhes. */
+  /** "…/portal/sale/return/248723031162397" -> "248723031162397" (return_id da Shopee). */
+  function idSolicitacaoDoLink(link) {
+    const m = /\/portal\/sale\/return\/(\d+)/.exec(String(link || ''));
+    return m ? m[1] : '';
+  }
+
+  /** Token SPC_CDS da sessão (cookie ou consultas que a própria página já fez). */
+  function obterSpcCds() {
+    const c = /(?:^|;\s*)SPC_CDS=([^;]+)/.exec(document.cookie || '');
+    if (c) return decodeURIComponent(c[1]);
+    try {
+      const entradas = performance.getEntriesByType('resource');
+      for (let i = entradas.length - 1; i >= 0; i--) {
+        const m = /[?&]SPC_CDS=([^&]+)/.exec(entradas[i].name);
+        if (m) return decodeURIComponent(m[1]);
+      }
+    } catch (e) { /* sem acesso */ }
+    return '';
+  }
+
+  /** Data (segundos desde 1970) -> "dd/mm/aaaa" no horário de Brasília. */
+  function dataBrasil(timestamp) {
+    let t = Number(timestamp);
+    if (!t) return '';
+    if (t > 1e12) t = Math.floor(t / 1000); // milissegundos
+    return new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric',
+    }).format(new Date(t * 1000));
+  }
+
+  /** Consulta direta: mesma consulta que a página do pedido faz (get_progress_bar). */
+  async function lerDetalheViaApi(returnId) {
+    const url = new URL(CONFIG.API_PROGRESSO, location.origin);
+    const cds = obterSpcCds();
+    if (cds) {
+      url.searchParams.set('SPC_CDS', cds);
+      url.searchParams.set('SPC_CDS_VER', '2');
+    }
+    const resp = await fetch(url.href, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language: 'pt-BR', return_id: String(returnId), platform_type: 'sc' }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const json = await resp.json();
+    if (json.error) throw new Error(`erro ${json.error} ${json.error_msg || ''}`.trim());
+    const etapas = (json.data && json.data.progress_bar) || [];
+    const etapa = etapas.find((e) => e.id === 10001) ||
+      etapas.find((e) => semAcento(e.node_name).includes('comprador solicitou')) || etapas[0];
+    const data = etapa && dataBrasil(etapa.timestamp);
+    return data ? { dataProtocoloAbertura: data } : null;
+  }
+
+  let falhasApiSeguidas = 0;
+  let paginasAbertas = 0;
+
+  /** Lê os detalhes do pedido: consulta direta; se ela falhar, abre a página do pedido. */
   async function lerDetalhePedido(link) {
+    const returnId = idSolicitacaoDoLink(link);
+    if (CONFIG.DETALHES_VIA_API && returnId && falhasApiSeguidas < 3) {
+      try {
+        const d = await lerDetalheViaApi(returnId);
+        falhasApiSeguidas = 0;
+        await dormir(CONFIG.API_PAUSA_MS);
+        return d;
+      } catch (e) {
+        falhasApiSeguidas++;
+        console.warn('[Tracking Shopee] Consulta direta falhou, usando a página do pedido:', e.message || e);
+      }
+    }
+    // Reserva: no máximo DETALHES_SIMULTANEOS páginas abertas ao mesmo tempo.
+    while (paginasAbertas >= Math.max(1, CONFIG.DETALHES_SIMULTANEOS)) await dormir(200);
+    paginasAbertas++;
+    try {
+      return await lerDetalheViaPagina(link);
+    } finally {
+      paginasAbertas--;
+    }
+  }
+
+  /** Abre o link do pedido numa página oculta (mesmo site, mesma sessão) e lê os detalhes. */
+  async function lerDetalheViaPagina(link) {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('aria-hidden', 'true');
     iframe.tabIndex = -1;
@@ -675,7 +761,8 @@
         progresso(feitos, blocos.length, falhas);
       }
     };
-    await Promise.all(Array.from({ length: Math.max(1, CONFIG.DETALHES_SIMULTANEOS) }, trabalhador));
+    const simultaneos = CONFIG.DETALHES_VIA_API ? CONFIG.API_SIMULTANEAS : CONFIG.DETALHES_SIMULTANEOS;
+    await Promise.all(Array.from({ length: Math.max(1, simultaneos) }, trabalhador));
     if (erroFatal) throw erroFatal;
     return { feitos, falhas };
   }
@@ -764,6 +851,7 @@
       let paginas = 0;
       let interrompida = false;
       let falhasDetalhe = 0;
+      falhasApiSeguidas = 0;
 
       const contar = (blocos) => {
         for (const b of blocos) {

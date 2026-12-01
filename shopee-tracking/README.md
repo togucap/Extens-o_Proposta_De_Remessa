@@ -94,20 +94,27 @@ estiver aberta** (ex.: Todos):
   (34 páginas levam cerca de 2 a 3 minutos, conforme a velocidade da Shopee).
 - Não mexa na tela da Shopee enquanto a verificação roda (ela clica na paginação).
 
-### Leitura da página de cada pedido
+### Leitura dos detalhes de cada pedido
 
-Durante a **verificação completa**, para cada pedido **"Não encontrado"** a extensão abre o `link`
-do pedido numa página oculta (mesma sessão da Shopee), lê a `DataProtocoloAbertura` e fecha.
+Durante a **verificação completa**, para cada pedido **"Não encontrado"** a extensão busca a
+`DataProtocoloAbertura`:
+
+1. **Consulta direta (padrão, rápida):** faz a mesma consulta que a página do pedido faz —
+   `POST /api/v4/seller_center/return/get_progress_bar` com
+   `{ "language": "pt-BR", "return_id": "<número do link>", "platform_type": "sc" }` — e usa o
+   `timestamp` da etapa `id 10001` ("Comprador solicitou Devolução/ Reembolso"), convertido para
+   `dd/mm/aaaa` no horário de Brasília. O `SPC_CDS` é lido da sessão de quem está usando
+   (não fica no código). 3 consultas ao mesmo tempo (`API_SIMULTANEAS`).
+2. **Reserva (lenta):** se a consulta falhar para um pedido, a extensão abre o link do pedido numa
+   página oculta e lê a data na tela. Depois de 3 falhas seguidas da consulta direta, usa só a
+   página oculta até o fim da verificação.
 
 - Cada pedido é lido **uma vez**: a data fica guardada no Chrome (a data de abertura não muda).
-  Nas próximas verificações só os pedidos novos são abertos.
-- 2 páginas de pedido ao mesmo tempo (`DETALHES_SIMULTANEOS`); a barra mostra
-  "lendo detalhes dos pedidos X de Y".
-- A primeira verificação completa demora mais (cerca de 2 a 5 s por pedido "Não encontrado",
-  dividido por 2). As seguintes são rápidas.
-- Se uma página de pedido não carregar em 25 s (`DETALHES_TIMEOUT_MS`), o pedido é enviado sem
-  a data e lido de novo na próxima verificação.
-- Para desligar essa etapa: `DETALHES_ATIVO: false` no `content.js`.
+  Nas próximas verificações só os pedidos novos são consultados.
+- A barra mostra "lendo detalhes dos pedidos X de Y".
+- Se a data não puder ser lida, o pedido é enviado sem ela e lido de novo na próxima verificação.
+- Para desligar essa etapa: `DETALHES_ATIVO: false`; para usar só a página oculta:
+  `DETALHES_VIA_API: false` (no `content.js`).
 
 ## Retorno para a base (pedidos "Não encontrado")
 
@@ -147,7 +154,7 @@ Cada pedido enviado:
 | `venceAprox` | Data/hora aproximada do vencimento, calculada no momento da leitura (`prazo` é relativo e fica desatualizado). Vazio quando não há prazo |
 | `contestacao` | Coluna **Ações**: **"Prazo final"** quando há "Enviar evidência"; **"Prazo inicial"** quando há "Não foi possível coletar / Tive um problema com o produto coletado"; vazio nos demais casos |
 | `link` | Link do pedido na Shopee (o mesmo do bloco do pedido / número do pedido): página da solicitação |
-| `DataProtocoloAbertura` | **Página do pedido** (o `link`): data da etapa "Comprador solicitou Devolução/ Reembolso" da barra de progresso, no formato `dd/mm/aaaa` (sem horário). Vazio até a página ser lida |
+| `DataProtocoloAbertura` | **Detalhes do pedido** (o `link`): data da etapa "Comprador solicitou Devolução/ Reembolso", no formato `dd/mm/aaaa` (sem horário). Vazio até ser lida |
 
 Um pedido só é reenviado quando muda a situação, o Status da solicitação, a contestação, o link, quando o prazo
 aparece/some ou muda de unidade (dias → horas). "Vence em 6 horas" → "5 horas" **não** gera reenvio.
@@ -195,8 +202,11 @@ paginação, e a varredura:
 | `PAUSA_ENTRE_PAGINAS_MS` | `800` | Pausa entre uma página e outra |
 | `ESPERA_CARREGAR_MS` | `15000` | Tempo máximo esperando uma página carregar |
 | `MAX_PAGINAS` | `500` | Limite de segurança de páginas |
-| `DETALHES_ATIVO` | `true` | Lê a página de cada pedido "Não encontrado" (DataProtocoloAbertura) |
-| `DETALHES_SIMULTANEOS` | `2` | Páginas de pedido abertas ao mesmo tempo |
+| `DETALHES_ATIVO` | `true` | Lê os detalhes de cada pedido "Não encontrado" (DataProtocoloAbertura) |
+| `DETALHES_VIA_API` | `true` | Usa a consulta direta da Shopee (rápida); `false` = só página oculta |
+| `API_SIMULTANEAS` | `3` | Consultas diretas ao mesmo tempo |
+| `API_PAUSA_MS` | `150` | Pausa entre consultas |
+| `DETALHES_SIMULTANEOS` | `2` | Páginas de pedido abertas ao mesmo tempo (reserva) |
 | `DETALHES_TIMEOUT_MS` | `25000` | Tempo máximo para uma página de pedido carregar |
 | `DETALHES_GUARDAR_DIAS` | `120` | Por quanto tempo a data lida fica guardada |
 
