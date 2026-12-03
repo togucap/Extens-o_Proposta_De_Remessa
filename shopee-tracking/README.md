@@ -183,6 +183,35 @@ No pop-up de um pedido "Não encontrado" aparece **"📤 Na fila para informar �
 3. Clique em **Carregar sem compactação** e selecione a pasta **`shopee-tracking`**.
 4. Abra (ou recarregue) a tela de Retornos e Pedidos cancelados da Shopee.
 
+## Distribuição e atualização (Google Drive "Espelhar arquivos")
+
+**Quem mantém a extensão:** deixa os arquivos desta pasta numa pasta do Drive (ex.: `Extensao_Shopee`,
+com o `manifest.json` direto dentro dela) compartilhada como **Leitor**.
+
+**Cada usuário (uma vez):**
+1. Drive no navegador → **Compartilhados comigo** → botão direito na pasta → **Organizar →
+   Adicionar atalho** → **Meu Drive**.
+2. Ícone do Google Drive (perto do relógio) → ⚙️ **Configurações → Preferências** → seção
+   **Google Drive** → **Espelhar arquivos** → Salvar. A pasta passa a existir no disco **C:**
+   (`C:\Users\<nome>\Meu Drive\Extensao_Shopee`), não só no G:.
+3. `chrome://extensions` → **Carregar sem compactação** → escolher a pasta no **C:**.
+
+**Nova versão:**
+1. Aumente `"version"` no `manifest.json` e substitua os arquivos na pasta do Drive (copie todos por
+   cima, sem apagar e recriar a pasta).
+2. O Drive leva os arquivos para o C: de todos. A barra da extensão mostra
+   **"🔔 Nova versão X disponível (você está na Y)"** com o botão **Abrir extensões**: o usuário
+   clica em **↻** no cartão **Shopee - Status Tracking** e aperta **F5** na Shopee (reiniciar o
+   Chrome também atualiza).
+3. Se o ↻ for feito com a Shopee aberta, a página avisa *"A extensão foi atualizada. Recarregue a
+   página (F5)"*.
+
+A versão em uso aparece no canto da barra (ex.: `v2.10.0`). A checagem é feita ao abrir a tela e
+a cada minuto, lendo o `manifest.json` do disco (não usa internet).
+
+> Cuidado: o espelhamento vale para o **Meu Drive inteiro** (ocupa espaço no C:). Pastas dentro de
+> **Drives compartilhados** não são espelhadas — mantenha a pasta da extensão no seu **Meu Drive**.
+
 ## Configuração
 
 No início do `background.js`:

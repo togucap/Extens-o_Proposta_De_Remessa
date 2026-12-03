@@ -795,23 +795,75 @@
           .status { flex: 1; min-width: 200px; }
           .status b { color: #111827; }
           .erro { color: #b91c1c; }
+          .versao { font-size: 11px; color: #9ca3af; margin-left: auto; white-space: nowrap; }
+          .nova-versao {
+            display: none; width: 100%; align-items: center; gap: 10px; flex-wrap: wrap;
+            background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; border-radius: 6px; padding: 6px 10px;
+          }
+          .nova-versao.ativo { display: flex; }
+          .nova-versao button { background: #d97706; border-color: #d97706; padding: 4px 10px; font-size: 12px; }
+          .nova-versao button:disabled { opacity: .5; cursor: default; }
         </style>
         <div class="barra">
           <button class="acao">🔎 Verificar todas as páginas</button>
           <span class="status"></span>
+          <span class="versao"></span>
+          <div class="nova-versao">
+            <span class="texto-versao"></span>
+            <button class="atualizar-versao">Abrir extensões</button>
+          </div>
         </div>`;
       raiz.querySelector('.acao').addEventListener('click', () => (rodando ? (parar = true) : iniciar()));
+      raiz.querySelector('.atualizar-versao').addEventListener('click', () => mensagemSW({ tipo: 'abrirExtensoes' }));
       return host;
     }
+
+    // ----- Aviso de nova versão -------------------------------------------------
+    function mensagemSW(msg) {
+      return new Promise((resolve) => {
+        try {
+          chrome.runtime.sendMessage(msg, (r) => resolve(chrome.runtime.lastError ? null : r));
+        } catch (e) { resolve(null); } // extensão já recarregada: esta página precisa de F5
+      });
+    }
+
+    async function verificarVersao() {
+      if (!barra) return;
+      const v = await mensagemSW({ tipo: 'verificarVersao' });
+      const raiz = barra.shadowRoot;
+      if (!v) {
+        // A extensão foi atualizada/recarregada e esta página ainda usa a versão anterior.
+        raiz.querySelector('.texto-versao').innerHTML = '🔔 A extensão foi atualizada. <b>Recarregue a página (F5)</b> para usar a versão nova.';
+        raiz.querySelector('.atualizar-versao').style.display = 'none';
+        raiz.querySelector('.nova-versao').classList.add('ativo');
+        return;
+      }
+      raiz.querySelector('.versao').textContent = `v${v.atual}`;
+      raiz.querySelector('.nova-versao').classList.toggle('ativo', !!v.disponivel);
+      if (v.disponivel) {
+        raiz.querySelector('.texto-versao').innerHTML =
+          `🔔 Nova versão <b>${escHtml(v.disponivel)}</b> disponível (você está na ${escHtml(v.atual)}). ` +
+          'Para atualizar: clique em <b>Abrir extensões</b> → no cartão <b>Shopee - Status Tracking</b> clique em ' +
+          '<b>↻</b> → volte aqui e aperte <b>F5</b>. (Reiniciar o Chrome também atualiza.)';
+        const b = raiz.querySelector('.atualizar-versao');
+        b.style.display = '';
+        b.disabled = rodando;
+        b.title = rodando ? 'Aguarde a verificação terminar' : '';
+      }
+    }
+
+    setInterval(() => { if (naTela()) verificarVersao(); }, 60000);
 
     function garantirBarra() {
       if (!naTela()) return;
       if (barra && barra.isConnected) return;
       const ref = document.querySelector('.flow-tab-container') || document.querySelector('.return-table-content');
       if (!ref) return;
+      const nova = !barra;
       barra = barra || criarBarra();
       ref.after(barra);
       if (!rodando) mostrarUltima();
+      if (nova) verificarVersao();
     }
 
     function status(html, { erro = false } = {}) {
@@ -922,6 +974,7 @@
       } finally {
         rodando = false;
         botao(false);
+        verificarVersao();
       }
     }
 

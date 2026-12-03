@@ -452,7 +452,43 @@ chrome.runtime.onStartup.addListener(garantirAlarme);
 garantirAlarme();
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === ALARME_RETORNO) enviarPendentes(); });
 
+// ---------------------------------------------------------------------------
+// Aviso de nova versão
+// A pasta da extensão fica sincronizada pelo Google Drive (modo "Espelhar arquivos"). Quando
+// uma versão nova chega ao disco, o manifest.json do disco passa a ter uma versão maior que a
+// que está rodando: a extensão avisa e abre a página de extensões para o usuário clicar em ↻.
+// (Não usa chrome.runtime.reload: em alguns casos a extensão "sem compactação" não volta.)
+// ---------------------------------------------------------------------------
+function compararVersoes(a, b) {
+  const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+  }
+  return 0;
+}
+
+async function verificarVersao() {
+  const atual = chrome.runtime.getManifest().version;
+  let noDisco = atual;
+  try {
+    const resp = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
+    noDisco = (await resp.json()).version || atual; // arquivo pela metade (sincronizando): ignora
+  } catch (e) { /* mantém a atual */ }
+  return { atual, disponivel: compararVersoes(noDisco, atual) > 0 ? noDisco : null };
+}
+
 chrome.runtime.onMessage.addListener((msg, _remetente, responder) => {
+  if (msg && msg.tipo === 'verificarVersao') {
+    verificarVersao().then(responder);
+    return true;
+  }
+  if (msg && msg.tipo === 'abrirExtensoes') {
+    chrome.tabs.create({ url: 'chrome://extensions/' })
+      .then(() => responder({ ok: true }))
+      .catch((e) => responder({ ok: false, erro: e.message || String(e) }));
+    return true;
+  }
   if (msg && msg.tipo === 'enviarRetornoAgora') {
     enviarPendentes()
       .then(async (r) => {
